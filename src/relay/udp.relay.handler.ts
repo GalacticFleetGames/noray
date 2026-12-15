@@ -27,6 +27,12 @@ const relayDropCounter = new prometheus.Counter({
   registers: [metricsRegistry],
 });
 
+const relayHeldCounter = new prometheus.Counter({
+  name: "noray_relay_held_count",
+  help: "Number of relay packets held back, because their target has not sent to the sender yet",
+  registers: [metricsRegistry],
+});
+
 const activeRelayGauge = new prometheus.Gauge({
   name: "noray_relay_count",
   help: "Count of currently active relays",
@@ -52,6 +58,15 @@ export interface UDPRelayHandlerOptions {
  * Example: Port 1 is allocated for Host, port 2 is allocated for Client. When
  * we get a packet targeting port 1 from Client, we use port 2 to relay the data
  * to Host. This way, Client will always appear as Noray:2 to the Host.
+ *
+ * Traffic is only forwarded to a target that has already sent something to the
+ * sender's port. Until then it is discarded. Some routers break the link for
+ * good if a packet comes in from Noray:2 before Host has sent anything to
+ * Noray:2, so each party's own packet has to pass its router first. Both
+ * parties send repeatedly during their handshake, so this costs them a packet
+ * or two.
+ *
+ * Dynamic relays are exempt, since nobody tells the target about their port.
  */
 export class UDPRelayHandler extends EventEmitter {
   /**
@@ -60,6 +75,12 @@ export class UDPRelayHandler extends EventEmitter {
   // TODO: Only public for testing, make `public readonly`
   public socketPool: UDPSocketPool;
   private _relayTable: RelayEntry[] = [];
+
+  /**
+   * The relays each relay has sent to. Keyed by entry and not by port, so that
+   * a port's next owner starts from scratch.
+   */
+  private _sentTo = new WeakMap<RelayEntry, WeakSet<RelayEntry>>();
 
   /**
    * Relay table used for relaying.
@@ -148,7 +169,9 @@ export class UDPRelayHandler extends EventEmitter {
   /**
    * Relay a message from a given sender to target.
    *
+   * @returns true if the message was forwarded
    * @fires UDPRelayHandler#transmit
+   * @fires UDPRelayHandler#hold
    * @fires UDPRelayHandler#drop
    */
   // TODO: Why was the return type documented as Promise<boolean>?
@@ -166,6 +189,22 @@ export class UDPRelayHandler extends EventEmitter {
       this.emit("drop", senderRelay, targetRelay, sender, target, msg);
 
       relayDropCounter.inc();
+      measure();
+
+      return false;
+    }
+
+    this.markSent(senderRelay, targetRelay);
+
+    if (!senderRelay.dynamic && !this.hasSent(targetRelay, senderRelay)) {
+      // The target's router is not open for the sender yet
+      this.emit("hold", senderRelay, targetRelay, msg);
+
+      // Keep the sender's relay while it waits. The target's still expires if
+      // it stays silent.
+      senderRelay.lastReceived = time();
+
+      relayHeldCounter.inc();
       measure();
 
       return false;
@@ -190,6 +229,16 @@ export class UDPRelayHandler extends EventEmitter {
 
     return true;
   }
+
+  private markSent(from: RelayEntry, to: RelayEntry) {
+    const targets = this._sentTo.get(from) ?? new WeakSet<RelayEntry>();
+    targets.add(to);
+    this._sentTo.set(from, targets);
+  }
+
+  private hasSent(from: RelayEntry, to: RelayEntry): boolean {
+    return this._sentTo.get(from)?.has(to) ?? false;
+  }
 }
 
 /**
@@ -207,6 +256,17 @@ export class UDPRelayHandler extends EventEmitter {
  * This event is emitted *before* the packet is transmitted from the source
  * relay to the target relay.
  * @event UDPRelayHandler#transmit
+ * @param {RelayEntry} sourceRelay Source relay
+ * @param {RelayEntry} targetRelay Target relay
+ * @param {Buffer} message Message
+ */
+
+/**
+ * Relay hold event.
+ *
+ * This event is emitted when a packet is discarded because its target has not
+ * sent anything to the source relay yet.
+ * @event UDPRelayHandler#hold
  * @param {RelayEntry} sourceRelay Source relay
  * @param {RelayEntry} targetRelay Target relay
  * @param {Buffer} message Message

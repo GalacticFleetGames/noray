@@ -201,6 +201,12 @@ connect-relay 49178
 Note that both parties will receive the appropriate connect command. When this
 happens, the parties should attempt a UDP handshake with eachother.
 
+When relaying, both parties must send to the port they received. *noray* only
+forwards traffic to a party once that party has sent something to its port, and
+discards it until then. Some routers would otherwise break the connection, by
+seeing incoming traffic before any outgoing. Keep sending until the handshake
+is done.
+
 ## License
 
 *noray* is licensed under the [MIT license](LICENSE).

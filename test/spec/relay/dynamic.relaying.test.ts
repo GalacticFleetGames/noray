@@ -61,6 +61,7 @@ describe("DynamicRelaying", () => {
     expect(createdRelay, "Relay was not created!").not.toBeNil();
     expect(createdRelay.address).toBe(senderAddress);
     expect(createdRelay.port).toBe(10000);
+    expect(createdRelay.dynamic).toBeTrue();
 
     const sent = relayHandler.relay
       .getCalls()
