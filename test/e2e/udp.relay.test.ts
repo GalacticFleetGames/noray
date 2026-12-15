@@ -78,6 +78,22 @@ describe("UDP Relay", async () => {
       "Updated relay table",
     );
 
+    // The receiver has to send first, noray holds its traffic back until then
+    sendSocket.socket.send(
+      Buffer.from("Too early!", "utf8"),
+      udpRelayHandler.relayTable[1].port,
+      "127.0.0.1",
+    );
+    await sleep(0.1);
+    assert.equal(recvSocket.inbox.length, 0);
+
+    recvSocket.socket.send(
+      Buffer.from("Open up!", "utf8"),
+      udpRelayHandler.relayTable[0].port,
+      "127.0.0.1",
+    );
+    await sleep(0.1);
+
     // When
     sendSocket.socket.send(
       message,

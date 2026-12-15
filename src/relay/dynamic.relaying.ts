@@ -74,6 +74,7 @@ export class DynamicRelaying {
     const relay = new RelayEntry({
       address: senderAddress,
       port,
+      dynamic: true,
     });
     relayHandler.createRelay(relay);
 

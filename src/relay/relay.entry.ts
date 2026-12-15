@@ -31,6 +31,11 @@ export interface RelayEntryData {
    * Time the relay was created.
    */
   created?: number;
+
+  /**
+   * Whether the relay was made for an unknown sender, see DynamicRelaying.
+   */
+  dynamic?: boolean;
 }
 
 /**
@@ -63,6 +68,11 @@ export class RelayEntry implements RelayEntryData {
   created: number;
 
   /**
+   * Whether the relay was made for an unknown sender, see DynamicRelaying.
+   */
+  dynamic: boolean;
+
+  /**
    * Construct entry
    */
   constructor(options: RelayEntryData) {
@@ -71,6 +81,7 @@ export class RelayEntry implements RelayEntryData {
     this.lastSent = options.lastSent ?? 0;
     this.lastReceived = options.lastReceived ?? 0;
     this.created = options.created ?? time();
+    this.dynamic = options.dynamic ?? false;
   }
 
   /**
